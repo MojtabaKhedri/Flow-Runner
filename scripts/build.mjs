@@ -14,17 +14,22 @@ if (pkg.version !== VERSION) throw new Error('Version mismatch');
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(join(root, 'public'), output, { recursive: true });
-await build({
+const target = 'chrome';
+const sharedBuildOptions = {
   absWorkingDir: root, bundle: true, minify: false, sourcemap: false,
   target: 'chrome120', legalComments: 'inline', charset: 'utf8',
+  outdir: output, logLevel: 'warning',
+  define: { __FLOW_RUNNER_TARGET__: JSON.stringify(target) }
+};
+await build({
+  ...sharedBuildOptions,
   entryPoints: { 'background/worker': 'src/background/worker.js', 'ui/popup': 'src/ui/popup.js' },
-  format: 'esm', outdir: output, logLevel: 'warning'
+  format: 'esm'
 });
 await build({
-  absWorkingDir: root, bundle: true, minify: false, sourcemap: false,
-  target: 'chrome120', legalComments: 'inline', charset: 'utf8',
+  ...sharedBuildOptions,
   entryPoints: { 'content/main': 'src/content/main.js', 'content/status': 'src/content/status.js' },
-  format: 'iife', outdir: output, logLevel: 'warning'
+  format: 'iife'
 });
 await writeIcons(join(output, 'icons'));
 const icons = Object.fromEntries([16, 32, 48, 128].map(size => [size, `icons/icon-${size}.png`]));

@@ -34,3 +34,40 @@ test('a delayed status poll cannot overwrite the warning from a newer off action
   assert.match(get('notice').textContent, /افزونه خاموش شد/);
   assert.equal(get('notice').hidden, false);
 });
+
+test('popup works on browser global with moz-extension URLs', async () => {
+  const nodes = new Map();
+  const get = id => {
+    if (!nodes.has(id)) nodes.set(id, { textContent: '', handlers: {}, setAttribute(name, value) { this[name] = value; }, addEventListener(type, fn) { this.handlers[type] = fn; } });
+    return nodes.get(id);
+  };
+  const createdTabs = [];
+  let enabled = false;
+  const browser = {
+    runtime: {
+      getURL: value => `moz-extension://test-uuid/${value}`,
+      async sendMessage(message) {
+        if (message.type.endsWith('set-enabled')) { enabled = message.enabled; return { ok: true, enabled, needsReload: enabled }; }
+        return { ok: true, enabled, needsReload: false };
+      }
+    },
+    tabs: {
+      async query() { return [{ id: 1, url: 'https://flow.google.com/' }]; },
+      async sendMessage() { return { status: { version: VERSION, state: 'waiting', responses: 0, changes: 0, rejected: 0 } }; },
+      async create(options) { createdTabs.push(options.url); }
+    }
+  };
+  const source = await readFile(new URL('../dist/ui/popup.js', import.meta.url), 'utf8');
+  vm.runInNewContext(source, { document: { getElementById: get }, browser, URL,
+    window: { setInterval() { return 1; }, clearInterval() {}, addEventListener() {} } });
+  await flush();
+  assert.equal(get('enabled-label').textContent, 'افزونه خاموش است');
+  get('toggle').handlers.click();
+  await flush();
+  assert.equal(get('enabled-label').textContent, 'افزونه روشن است');
+  assert.equal(get('toggle')['aria-checked'], 'true');
+  assert.equal(get('notice').hidden, true);
+  get('help').handlers.click();
+  await flush();
+  assert.equal(createdTabs[0], 'moz-extension://test-uuid/ui/help.html');
+});

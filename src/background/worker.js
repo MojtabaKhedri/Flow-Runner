@@ -1,14 +1,17 @@
+import { getExtensionApi } from '../shared/extension.js';
 import { createController } from './controller.js';
 
-const controller = createController(chrome);
+const BUILD_TARGET = typeof __FLOW_RUNNER_TARGET__ === 'undefined' ? 'chrome' : __FLOW_RUNNER_TARGET__;
+const api = getExtensionApi();
+const controller = createController(api, { requireStorageAccessLevel: BUILD_TARGET !== 'firefox' });
 const initialize = (stopExisting = false) => controller.initialize({ stopExisting }).catch(() => console.warn('Flow Runner: initialization failed. Open the extension to retry.'));
-chrome.runtime.onInstalled.addListener(() => { void initialize(true); });
-chrome.runtime.onStartup.addListener(() => { void initialize(); });
+api.runtime.onInstalled.addListener(() => { void initialize(true); });
+api.runtime.onStartup.addListener(() => { void initialize(); });
 void initialize();
 
-chrome.runtime.onMessage.addListener((message, sender, respond) => {
+api.runtime.onMessage.addListener((message, sender, respond) => {
   // Control messages are accepted only from this exact packaged popup.
-  if (sender.id !== chrome.runtime.id || sender.tab || sender.url !== chrome.runtime.getURL('ui/popup.html')) return;
+  if (sender.id !== api.runtime.id || sender.tab || sender.url !== api.runtime.getURL('ui/popup.html')) return;
   let operation;
   if (message?.type === 'flow-problem/get-state') operation = controller.getState();
   else if (message?.type === 'flow-problem/set-enabled' && typeof message.enabled === 'boolean') operation = controller.setEnabled(message.enabled);

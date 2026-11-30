@@ -1,8 +1,11 @@
 import { STATUS_ATTRIBUTE, STATUS_MESSAGE } from '../shared/constants.js';
+import { getExtensionApi } from '../shared/extension.js';
 import { sanitizeDiagnostic } from '../core/diagnostics.js';
 
-chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || sender.tab || sender.url !== chrome.runtime.getURL('ui/popup.html') || message?.type !== STATUS_MESSAGE) return;
+const api = getExtensionApi();
+
+api.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.id !== api.runtime.id || sender.tab || sender.url !== api.runtime.getURL('ui/popup.html') || message?.type !== STATUS_MESSAGE) return;
   let status = null;
   try {
     const raw = document.documentElement?.getAttribute(STATUS_ATTRIBUTE);
