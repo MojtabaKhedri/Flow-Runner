@@ -162,7 +162,7 @@ test('audit: status bridge works on browser global with moz-extension URLs and r
     getURL: path => `moz-extension://test-uuid/${path}`,
     onMessage: { addListener(value) { listener = value; } }
   };
-  const code = await readFile(new URL('../dist/content/status.js', import.meta.url), 'utf8');
+  const code = await readFile(new URL('../dist-firefox/content/status.js', import.meta.url), 'utf8');
   vm.runInNewContext(code, { browser: mock.api, document: { documentElement: { getAttribute: () => raw } } });
   const good = { id: mock.api.runtime.id, url: mock.api.runtime.getURL('ui/popup.html') };
   for (const sender of [{ ...good, id: 'other' }, { ...good, tab: {} }, { ...good, url: 'https://flow.google.com/' }]) {

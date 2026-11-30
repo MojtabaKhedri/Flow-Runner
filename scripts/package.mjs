@@ -39,7 +39,8 @@ export async function zipDirectory(directory, destination) {
   return files.length;
 }
 if (resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
-  await import('./check.mjs');
+  const { checkTarget } = await import('./check.mjs');
+  await checkTarget('chrome');
   const target = join(root, 'release', `flow-runner-${VERSION}.zip`);
   const count = await zipDirectory(join(root, 'dist'), target);
   console.log(`Created ${target} (${count} files, manifest at ZIP root)`);
