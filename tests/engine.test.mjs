@@ -4,7 +4,7 @@ import { installEngine } from '../src/content/engine.js';
 import { BODY_LIMIT, STATUS_ATTRIBUTE } from '../src/shared/constants.js';
 import { framed, payload, entry, decoded, batchURL } from './fixtures.mjs';
 
-function world(fetcher = async () => new Response(framed())) {
+function world(fetcher = async () => new Response(framed()), href = 'https://flow.google.com/') {
   class XHR {
     constructor() { this.readyState = 0; this.responseType = ''; this.status = 0; this.responseURL = ''; this.raw = ''; }
     open(method, url) { this.readyState = 1; this.url = String(url); this.raw = ''; this.status = 0; this.responseURL = ''; }
@@ -14,7 +14,7 @@ function world(fetcher = async () => new Response(framed())) {
   }
   const attributes = new Map();
   const doc = { documentElement: { setAttribute(key, value) { attributes.set(key, value); } } };
-  const page = { fetch: fetcher, XMLHttpRequest: XHR, location: { href: 'https://flow.google.com/' } };
+  const page = { fetch: fetcher, XMLHttpRequest: XHR, location: { href } };
   const runtime = installEngine(page, doc);
   return { page, doc, runtime, XHR, status: () => JSON.parse(attributes.get(STATUS_ATTRIBUTE)) };
 }
@@ -172,4 +172,26 @@ test('a stalled cloned body has a bounded wait and the original remains usable',
   assert(Date.now() - started < 5000);
   stream.enqueue(new TextEncoder().encode(framed())); stream.close();
   assert.equal(flag(await source.text()), false); assert.equal(status().changes, 0);
+});
+
+test('multi-account fetch and XHR under /u/<n>/ rewrite config and halt on denial', async () => {
+  const slotHref = 'https://flow.google.com/u/3/';
+  const slotBatchUrl = 'https://flow.google.com/u/3/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=other,cPZSdc';
+  const fetchWorld = world(async () => new Response(framed()), slotHref);
+  assert.equal(flag(await (await fetchWorld.page.fetch(slotBatchUrl)).text()), true);
+  assert.equal(fetchWorld.status().changes, 1); assert.equal(fetchWorld.status().state, 'applied');
+
+  const relativeWorld = world(async () => new Response(framed()), slotHref);
+  assert.equal(flag(await (await relativeWorld.page.fetch('_/AiSandboxAngularFrontend/data/batchexecute?rpcids=cPZSdc')).text()), true);
+  assert.equal(relativeWorld.status().changes, 1);
+
+  const xhrWorld = world(async () => new Response(framed()), slotHref);
+  const xhr = new xhrWorld.XHR(); xhr.open('POST', '/u/3/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=cPZSdc'); xhr.finish(framed());
+  assert.equal(flag(xhr.responseText), true);
+  assert.equal(xhrWorld.status().changes, 1);
+
+  const deniedSource = new Response('denied', { status: 429 });
+  const deniedWorld = world(async () => deniedSource, slotHref);
+  assert.equal(await deniedWorld.page.fetch(slotBatchUrl), deniedSource);
+  assert.equal(deniedWorld.status().state, 'paused');
 });
