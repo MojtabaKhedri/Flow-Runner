@@ -10,7 +10,7 @@
 
 ## پروتکل
 
-مبدأ باید دقیقاً `https://flow.google.com` و مسیر دقیقاً `/_/AiSandboxAngularFrontend/data/batchexecute` باشد. در صورت وجود `rpcids`، شناسه `cPZSdc` باید یکی از موارد آن باشد. رشته RPC باید با `wrb.fr` و شناسه هدف تطبیق کند؛ payload باید آرایه‌ای با حداقل ۳۲ خانه و خانه ۳۰ از نوع `boolean` یا `null` باشد.
+مبدأ باید دقیقاً `https://flow.google.com` و مسیر دقیقاً `/_/AiSandboxAngularFrontend/data/batchexecute` یا شکل چنداکانتی `/u/<عدد>/_/AiSandboxAngularFrontend/data/batchexecute` باشد. در صورت وجود `rpcids`، شناسه `cPZSdc` باید یکی از موارد آن باشد. رشته RPC باید با `wrb.fr` و شناسه هدف تطبیق کند؛ payload باید آرایه‌ای با حداقل ۳۲ خانه و خانه ۳۰ از نوع `boolean` یا `null` باشد.
 
 معنای رسمی فیلد هدف در این بررسی تأیید نشده است. مسیر برای تطبیق دقیق محدود شده و با هر تغییر دامنه یا قالب خودکار بازتر نمی‌شود.
 

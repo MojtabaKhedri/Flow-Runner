@@ -1,4 +1,4 @@
-import { FLOW_HOME, STATUS_MESSAGE, isFlowPage } from '../shared/constants.js';
+import { FLOW_HOME, STATUS_MESSAGE, isFlowPage, isUnsupportedCountryPage, recoveryUrl } from '../shared/constants.js';
 import { sanitizeDiagnostic } from '../core/diagnostics.js';
 import { copy } from './copy.js';
 
@@ -14,7 +14,8 @@ function render() {
   find('enabled-label').textContent = state.enabled ? 'افزونه روشن است' : 'افزونه خاموش است';
   find('notice').hidden = !noticeStates.has(state.status) || !!state.error;
   find('notice').textContent = noticeStates.has(state.status) ? copy[state.status] : '';
-  find('refresh').hidden = !isFlowPage(state.tab?.url) || !['reload', 'disabledReload'].includes(state.status);
+  const canRecover = state.enabled && isUnsupportedCountryPage(state.tab?.url);
+  find('refresh').hidden = !isFlowPage(state.tab?.url) || (!['reload', 'disabledReload'].includes(state.status) && !canRecover);
   find('refresh').disabled = state.busy;
   find('error').textContent = state.error ? copy[state.error] : '';
 }
@@ -70,11 +71,9 @@ find('refresh').addEventListener('click', async () => {
   try {
     const tab = await chrome.tabs.get(state.tab.id);
     if (!isFlowPage(tab.url)) throw new Error('NOT_FLOW');
-    const url = new URL(tab.url);
-    if (url.pathname === '/unsupported-country' || url.pathname === '/unsupported-country/') {
-      url.pathname = '/';
-      await chrome.tabs.update(tab.id, { url: url.href });
-    } else await chrome.tabs.reload(tab.id);
+    const targetUrl = recoveryUrl(tab.url);
+    if (targetUrl) await chrome.tabs.update(tab.id, { url: targetUrl });
+    else await chrome.tabs.reload(tab.id);
     state.reload = false;
     window.close();
   } catch (error) { state.error = error.message === 'NOT_FLOW' ? 'tabError' : 'unavailable'; }

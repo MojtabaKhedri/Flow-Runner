@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rewriteConfiguration } from '../src/core/protocol.js';
 import { sanitizeDiagnostic, newDiagnostic } from '../src/core/diagnostics.js';
-import { isBatchRequest, isFlowPage, BODY_LIMIT, FLOW_ORIGIN, BATCH_PATH } from '../src/shared/constants.js';
+import { isBatchRequest, isFlowPage, isUnsupportedCountryPage, recoveryUrl, BODY_LIMIT, FLOW_ORIGIN, BATCH_PATH } from '../src/shared/constants.js';
 import { framed, entry, payload, decoded, batchURL } from './fixtures.mjs';
 
 test('changes only the known flag and preserves all unrelated entries and fields', () => {
@@ -101,11 +101,47 @@ test('URL matching rejects lookalike hosts, alternate origins, suffix paths and 
   assert(isBatchRequest(new URL(batchURL)));
   assert(isBatchRequest(new Request(batchURL)));
   assert(isBatchRequest(BATCH_PATH));
-  for (const url of [`${FLOW_ORIGIN}.evil.example${BATCH_PATH}`, `http://flow.google.com${BATCH_PATH}`,
-    `${FLOW_ORIGIN}${BATCH_PATH}/extra`, `${FLOW_ORIGIN}${BATCH_PATH}?rpcids=other`,
+  for (const url of [
+    `${FLOW_ORIGIN}/u/0${BATCH_PATH}?rpcids=cPZSdc`,
+    `${FLOW_ORIGIN}/u/3${BATCH_PATH}?rpcids=other,cPZSdc`,
+    `${FLOW_ORIGIN}/u/12${BATCH_PATH}?authuser=12`,
+    `${FLOW_ORIGIN}${BATCH_PATH}?authuser=3&rpcids=cPZSdc`
+  ]) assert(isBatchRequest(url));
+  assert(isBatchRequest('_/AiSandboxAngularFrontend/data/batchexecute?rpcids=cPZSdc', `${FLOW_ORIGIN}/u/3/`));
+  for (const url of [`${FLOW_ORIGIN}.evil.example${BATCH_PATH}`, `${FLOW_ORIGIN}.evil.example/u/3${BATCH_PATH}`,
+    `http://flow.google.com${BATCH_PATH}`, `http://flow.google.com/u/3${BATCH_PATH}`,
+    `${FLOW_ORIGIN}${BATCH_PATH}/extra`, `${FLOW_ORIGIN}/u/3${BATCH_PATH}/extra`,
+    `${FLOW_ORIGIN}${BATCH_PATH}?rpcids=other`, `${FLOW_ORIGIN}/u/3${BATCH_PATH}?rpcids=other`,
+    `${FLOW_ORIGIN}/u/${BATCH_PATH}`, `${FLOW_ORIGIN}/u/abc${BATCH_PATH}`, `${FLOW_ORIGIN}/u/-1${BATCH_PATH}`,
+    `${FLOW_ORIGIN}/b/123${BATCH_PATH}`, `${FLOW_ORIGIN}/u/3/u/4${BATCH_PATH}`,
     `https://example.com${BATCH_PATH}`, `${FLOW_ORIGIN}:8443${BATCH_PATH}`, 'javascript:alert(1)', null]) assert(!isBatchRequest(url));
   assert(isFlowPage(`${FLOW_ORIGIN}/unsupported-country`));
+  assert(isFlowPage(`${FLOW_ORIGIN}/u/3/`));
+  assert(isFlowPage(`${FLOW_ORIGIN}/u/3/unsupported-country`));
   assert(!isFlowPage(`${FLOW_ORIGIN}.evil.example/`));
+});
+
+test('recovery URL resolves default and multi-account unsupported-country routes while rejecting invalid paths', () => {
+  assert.equal(recoveryUrl(`${FLOW_ORIGIN}/unsupported-country`), `${FLOW_ORIGIN}/`);
+  assert.equal(recoveryUrl(`${FLOW_ORIGIN}/unsupported-country/`), `${FLOW_ORIGIN}/`);
+  assert.equal(recoveryUrl(`${FLOW_ORIGIN}/u/0/unsupported-country`), `${FLOW_ORIGIN}/u/0/`);
+  assert.equal(recoveryUrl(`${FLOW_ORIGIN}/u/3/unsupported-country`), `${FLOW_ORIGIN}/u/3/`);
+  assert.equal(recoveryUrl(`${FLOW_ORIGIN}/u/3/unsupported-country/`), `${FLOW_ORIGIN}/u/3/`);
+  assert.equal(recoveryUrl(`${FLOW_ORIGIN}/u/12/unsupported-country?hl=fa#top`), `${FLOW_ORIGIN}/u/12/?hl=fa#top`);
+  assert(isUnsupportedCountryPage(`${FLOW_ORIGIN}/u/3/unsupported-country`));
+  for (const url of [
+    `${FLOW_ORIGIN}/`,
+    `${FLOW_ORIGIN}/u/3/`,
+    `${FLOW_ORIGIN}/u/3/unsupported-country/extra`,
+    `${FLOW_ORIGIN}/u/abc/unsupported-country`,
+    `${FLOW_ORIGIN}/b/123/unsupported-country`,
+    `https://example.com/u/3/unsupported-country`,
+    null,
+    undefined
+  ]) {
+    assert.equal(recoveryUrl(url), null);
+    assert.equal(isUnsupportedCountryPage(url), false);
+  }
 });
 
 test('diagnostics have a bounded schema and never forward arbitrary page fields', () => {
