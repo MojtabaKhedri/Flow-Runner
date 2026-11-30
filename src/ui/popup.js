@@ -87,6 +87,14 @@ async function requestAndEnable(permissionPromise) {
   await applyEnabledState({ type: 'flow-problem/set-enabled', enabled: true });
 }
 
+function beginPermissionGrantAndEnable() {
+  const permissionPromise = typeof api.permissions?.request === 'function'
+    ? requestHostPermission()
+    : hasHostPermission();
+  startBusyAction();
+  void requestAndEnable(permissionPromise);
+}
+
 find('toggle').addEventListener('click', () => {
   if (state.busy) return;
   if (state.enabled) {
@@ -94,24 +102,12 @@ find('toggle').addEventListener('click', () => {
     void applyEnabledState({ type: 'flow-problem/set-enabled', enabled: false });
     return;
   }
-  if (!state.hasPermission) {
-    const permissionPromise = requestHostPermission();
-    startBusyAction();
-    void requestAndEnable(permissionPromise);
-    return;
-  }
-  startBusyAction();
-  void (async () => {
-    const hasPermission = await hasHostPermission();
-    await requestAndEnable(hasPermission ? Promise.resolve(true) : requestHostPermission());
-  })();
+  beginPermissionGrantAndEnable();
 });
 
 find('grant-permission').addEventListener('click', () => {
   if (state.busy) return;
-  const permissionPromise = requestHostPermission();
-  startBusyAction();
-  void requestAndEnable(permissionPromise);
+  beginPermissionGrantAndEnable();
 });
 
 find('open').addEventListener('click', () => {
