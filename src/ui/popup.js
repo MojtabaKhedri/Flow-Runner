@@ -1,12 +1,14 @@
-import { FLOW_HOME, STATUS_MESSAGE, isFlowPage } from '../shared/constants.js';
+import { FLOW_HOME, FLOW_MATCH, STATUS_MESSAGE, isFlowPage } from '../shared/constants.js';
+import { getExtensionApi } from '../shared/extension.js';
 import { sanitizeDiagnostic } from '../core/diagnostics.js';
 import { copy } from './copy.js';
 
+const api = getExtensionApi();
 const find = id => document.getElementById(id);
-const state = { enabled: false, busy: true, tab: null, status: 'waiting', reload: false, error: '' };
+const state = { enabled: false, busy: true, tab: null, status: 'waiting', reload: false, error: '', hasPermission: true };
 let inspecting = false;
 let inspectionVersion = 0;
-const noticeStates = new Set(['disabledReload', 'reload', 'paused', 'schema-mismatch', 'error']);
+const noticeStates = new Set(['disabledReload', 'reload', 'paused', 'schema-mismatch', 'error', 'permissionRequired']);
 
 function render() {
   find('toggle').setAttribute('aria-checked', String(state.enabled));
@@ -16,13 +18,27 @@ function render() {
   find('notice').textContent = noticeStates.has(state.status) ? copy[state.status] : '';
   find('refresh').hidden = !isFlowPage(state.tab?.url) || !['reload', 'disabledReload'].includes(state.status);
   find('refresh').disabled = state.busy;
+  find('grant-permission').hidden = !(state.enabled && !state.hasPermission);
+  find('grant-permission').disabled = state.busy;
   find('error').textContent = state.error ? copy[state.error] : '';
 }
 
 async function request(message) {
-  const response = await chrome.runtime.sendMessage(message);
+  const response = await api.runtime.sendMessage(message);
   if (!response?.ok) throw new Error(response?.error || 'UNAVAILABLE');
   return response;
+}
+
+async function hasHostPermission() {
+  if (typeof api.permissions?.contains !== 'function') return true;
+  try { return Boolean(await api.permissions.contains({ origins: [FLOW_MATCH] })); }
+  catch { return false; }
+}
+
+function requestHostPermission() {
+  if (typeof api.permissions?.request !== 'function') return Promise.resolve(false);
+  try { return Promise.resolve(api.permissions.request({ origins: [FLOW_MATCH] })).then(Boolean, () => false); }
+  catch { return Promise.resolve(false); }
 }
 
 async function inspectTab() {
@@ -30,26 +46,32 @@ async function inspectTab() {
   inspecting = true;
   const version = ++inspectionVersion;
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const hasPermission = await hasHostPermission();
+    if (version !== inspectionVersion) return;
+    state.hasPermission = hasPermission;
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
     if (version !== inspectionVersion) return;
     state.tab = tab;
     if (!state.enabled) { state.status = state.reload ? 'disabledReload' : 'disabled'; return; }
-    if (!isFlowPage(state.tab?.url)) { state.status = 'noTab'; return; }
+    if (!state.hasPermission) { state.status = 'permissionRequired'; return; }
+    if (!isFlowPage(state.tab?.url)) { state.status = state.reload ? 'reload' : 'noTab'; return; }
     try {
-      const response = await chrome.tabs.sendMessage(state.tab.id, { type: STATUS_MESSAGE }, { frameId: 0 });
+      const response = await api.tabs.sendMessage(state.tab.id, { type: STATUS_MESSAGE }, { frameId: 0 });
       if (version !== inspectionVersion) return;
       const diagnostic = sanitizeDiagnostic(response?.status);
       state.status = diagnostic && diagnostic.state !== 'disabled' ? diagnostic.state : 'reload';
     } catch { if (version === inspectionVersion) state.status = 'reload'; }
-  } catch { if (version === inspectionVersion) state.status = state.enabled ? 'noTab' : 'disabled'; }
+  } catch { if (version === inspectionVersion) state.status = state.enabled ? (state.hasPermission ? 'noTab' : 'permissionRequired') : 'disabled'; }
   finally { if (version === inspectionVersion) { inspecting = false; render(); } }
 }
 
-async function save(message) {
-  if (state.busy) return;
+function startBusyAction() {
   // Ignore a previous poll that finishes after this newer user action.
   inspectionVersion++; inspecting = false;
   state.busy = true; state.error = ''; render();
+}
+
+async function applyEnabledState(message) {
   try {
     const result = await request(message);
     state.enabled = result.enabled; state.reload = result.needsReload;
@@ -58,23 +80,51 @@ async function save(message) {
   finally { state.busy = false; render(); }
 }
 
-find('toggle').addEventListener('click', () => { void save({ type: 'flow-problem/set-enabled', enabled: !state.enabled }); });
+async function requestAndEnable(permissionPromise) {
+  const granted = await permissionPromise;
+  if (!granted) { state.hasPermission = false; state.error = 'permissionDenied'; state.busy = false; render(); return; }
+  state.hasPermission = true;
+  await applyEnabledState({ type: 'flow-problem/set-enabled', enabled: true });
+}
+
+function beginPermissionGrantAndEnable() {
+  const permissionPromise = typeof api.permissions?.request === 'function'
+    ? requestHostPermission()
+    : hasHostPermission();
+  startBusyAction();
+  void requestAndEnable(permissionPromise);
+}
+
+find('toggle').addEventListener('click', () => {
+  if (state.busy) return;
+  if (state.enabled) {
+    startBusyAction();
+    void applyEnabledState({ type: 'flow-problem/set-enabled', enabled: false });
+    return;
+  }
+  beginPermissionGrantAndEnable();
+});
+
+find('grant-permission').addEventListener('click', () => {
+  if (state.busy) return;
+  beginPermissionGrantAndEnable();
+});
 
 find('open').addEventListener('click', () => {
-  void chrome.tabs.create({ url: FLOW_HOME }).catch(() => { state.error = 'unavailable'; render(); });
+  void api.tabs.create({ url: FLOW_HOME }).catch(() => { state.error = 'unavailable'; render(); });
 });
 
 find('refresh').addEventListener('click', async () => {
   if (state.busy || !state.tab?.id) return;
   state.busy = true; state.error = ''; render();
   try {
-    const tab = await chrome.tabs.get(state.tab.id);
+    const tab = await api.tabs.get(state.tab.id);
     if (!isFlowPage(tab.url)) throw new Error('NOT_FLOW');
     const url = new URL(tab.url);
     if (url.pathname === '/unsupported-country' || url.pathname === '/unsupported-country/') {
       url.pathname = '/';
-      await chrome.tabs.update(tab.id, { url: url.href });
-    } else await chrome.tabs.reload(tab.id);
+      await api.tabs.update(tab.id, { url: url.href });
+    } else await api.tabs.reload(tab.id);
     state.reload = false;
     window.close();
   } catch (error) { state.error = error.message === 'NOT_FLOW' ? 'tabError' : 'unavailable'; }
@@ -83,7 +133,7 @@ find('refresh').addEventListener('click', async () => {
 
 for (const page of ['help', 'privacy']) {
   find(page).addEventListener('click', () => {
-    void chrome.tabs.create({ url: chrome.runtime.getURL(`ui/${page}.html`) }).catch(() => { state.error = 'unavailable'; render(); });
+    void api.tabs.create({ url: api.runtime.getURL(`ui/${page}.html`) }).catch(() => { state.error = 'unavailable'; render(); });
   });
 }
 

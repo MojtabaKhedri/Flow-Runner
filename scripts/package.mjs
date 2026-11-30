@@ -1,11 +1,10 @@
 import { readFile, writeFile, readdir, mkdir } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { join, resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { crc32 } from './icons.mjs';
-import { VERSION } from '../src/shared/constants.js';
+import { checkTarget } from './check.mjs';
+import { root, TARGET_CONFIG, runTargetCli } from './targets.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export async function zipDirectory(directory, destination) {
   const files = [];
   async function collect(folder, prefix = '') {
@@ -38,9 +37,17 @@ export async function zipDirectory(directory, destination) {
   await writeFile(destination, Buffer.concat([...local, ...central, end]));
   return files.length;
 }
-if (resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
-  await import('./check.mjs');
-  const target = join(root, 'release', `flow-runner-${VERSION}.zip`);
-  const count = await zipDirectory(join(root, 'dist'), target);
-  console.log(`Created ${target} (${count} files, manifest at ZIP root)`);
+
+/** Verify and package a single target ('chrome' or 'firefox') into a reproducible .zip archive. */
+export async function packageTarget(target, { sourceDir, destination } = {}) {
+  const config = TARGET_CONFIG[target];
+  if (!config) throw new Error(`Unsupported package target: ${target}`);
+  const source = sourceDir ? resolve(sourceDir) : join(root, config.dir);
+  const output = destination ? resolve(destination) : join(root, 'release', config.archive);
+  await checkTarget(target, source);
+  const count = await zipDirectory(source, output);
+  console.log(`Created ${output} (${count} files, manifest at ZIP root)`);
+  return { destination: output, count };
 }
+
+await runTargetCli(import.meta.url, packageTarget);

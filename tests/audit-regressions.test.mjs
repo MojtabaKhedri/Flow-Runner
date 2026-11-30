@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { installEngine } from '../src/content/engine.js';
 import { rewriteConfiguration } from '../src/core/protocol.js';
 import { createController, REGISTRATIONS } from '../src/background/controller.js';
-import { RUNTIME_KEY, STATUS_ATTRIBUTE, STATUS_MESSAGE } from '../src/shared/constants.js';
+import { RUNTIME_KEY, STATUS_ATTRIBUTE, STATUS_MESSAGE, VERSION } from '../src/shared/constants.js';
 import { entry, payload, framed, batchURL, fakeChrome } from './fixtures.mjs';
 
 function documentFixture() {
@@ -54,6 +54,26 @@ test('audit: failure to restrict storage access stops and unregisters existing e
   assert(mock.calls.some(([kind]) => kind === 'stop'));
   await assert.rejects(controller.setEnabled(true));
   assert.equal(mock.scripts.size, 0);
+});
+
+test('audit: missing setAccessLevel fails closed when required, and throwing setAccessLevel still fails closed when optional', async () => {
+  const requiredMock = fakeChrome(true);
+  for (const definition of REGISTRATIONS) requiredMock.scripts.set(definition.id, definition);
+  delete requiredMock.api.storage.local.setAccessLevel;
+  const requiredController = createController(requiredMock.api);
+  await assert.rejects(requiredController.initialize(), /RECOVERY_REQUIRED/);
+  assert.equal(requiredMock.scripts.size, 0);
+  assert(requiredMock.calls.some(([kind]) => kind === 'stop'));
+
+  const optionalMock = fakeChrome(true);
+  for (const definition of REGISTRATIONS) optionalMock.scripts.set(definition.id, definition);
+  optionalMock.api.storage.local.setAccessLevel = async () => { throw new Error('Access restriction failed'); };
+  const optionalController = createController(optionalMock.api, { requireStorageAccessLevel: false });
+  await assert.rejects(optionalController.initialize(), /RECOVERY_REQUIRED/);
+  assert.equal(optionalMock.scripts.size, 0);
+  assert(optionalMock.calls.some(([kind]) => kind === 'stop'));
+  await assert.rejects(optionalController.setEnabled(true), /RECOVERY_REQUIRED/);
+  assert.equal(optionalMock.scripts.size, 0);
 });
 
 test('audit: updating stops old in-page engines without losing the saved switch state', async () => {
@@ -128,6 +148,42 @@ test('audit: status bridge only answers its packaged popup and bounds page data'
   let response;
   listener({ type: STATUS_MESSAGE }, good, value => { response = value; });
   assert.equal(response.status, null);
+  raw = 'x'.repeat(513);
+  listener({ type: STATUS_MESSAGE }, good, value => { response = value; });
+  assert.equal(response.status, null);
+});
+
+test('audit: status bridge works on browser global with moz-extension URLs and rejects untrusted senders', async () => {
+  const mock = fakeChrome();
+  let listener;
+  let raw = JSON.stringify({ version: VERSION, state: 'applied', responses: 1, changes: 1, rejected: 0 });
+  mock.api.runtime = {
+    id: 'flow-runner@mojtabakhedri.github.io',
+    getURL: path => `moz-extension://test-uuid/${path}`,
+    onMessage: { addListener(value) { listener = value; } }
+  };
+  const code = await readFile(new URL('../dist-firefox/content/status.js', import.meta.url), 'utf8');
+  vm.runInNewContext(code, { browser: mock.api, document: { documentElement: { getAttribute: () => raw } } });
+  const good = { id: mock.api.runtime.id, url: mock.api.runtime.getURL('ui/popup.html') };
+  assert.equal(listener({ type: 'flow-problem/other' }, good, () => assert.fail('Unexpected message type')), undefined);
+  for (const sender of [
+    { ...good, id: 'other' },
+    { ...good, tab: {} },
+    { ...good, url: 'https://flow.google.com/' },
+    { ...good, url: 'chrome-extension://test-uuid/ui/popup.html' }
+  ]) {
+    assert.equal(listener({ type: STATUS_MESSAGE }, sender, () => assert.fail('Untrusted sender')), undefined);
+  }
+  let response;
+  listener({ type: STATUS_MESSAGE }, good, value => { response = value; });
+  assert.equal(response.ok, true);
+  assert.equal(response.status.state, 'applied');
+  assert.equal(response.status.changes, 1);
+
+  raw = JSON.stringify({ version: '0', state: 'applied' });
+  listener({ type: STATUS_MESSAGE }, good, value => { response = value; });
+  assert.equal(response.status, null);
+
   raw = 'x'.repeat(513);
   listener({ type: STATUS_MESSAGE }, good, value => { response = value; });
   assert.equal(response.status, null);

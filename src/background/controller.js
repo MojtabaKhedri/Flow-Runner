@@ -7,7 +7,7 @@ export const REGISTRATIONS = [
 const ids = REGISTRATIONS.map(script => script.id);
 
 /** All mutations are serialized, including service-worker startup and UI input. */
-export function createController(api) {
+export function createController(api, { requireStorageAccessLevel = true } = {}) {
   let tail = Promise.resolve();
   let accessRestricted = false;
   function serial(operation) {
@@ -27,6 +27,10 @@ export function createController(api) {
   }
   async function restrictAccess() {
     if (accessRestricted) return;
+    if (!requireStorageAccessLevel && api.storage?.local?.setAccessLevel == null) {
+      accessRestricted = true;
+      return;
+    }
     try {
       await api.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
       accessRestricted = true;
