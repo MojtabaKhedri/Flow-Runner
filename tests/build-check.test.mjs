@@ -245,3 +245,14 @@ test('package.json defines dual-target package scripts and CLI emits only .zip a
   assert(releaseFiles.includes(`flow-runner-${VERSION}-firefox.zip`), 'Missing Firefox release ZIP');
   assert(!releaseFiles.some(name => name.endsWith('.xpi')), 'Must not emit unsigned .xpi files');
 });
+
+test('privacy docs preserve Chrome Web Store Limited Use disclosure without Chrome-only storage wording', async () => {
+  const privacyMd = await readFile(join(root, 'PRIVACY.md'), 'utf8');
+  const privacyHtml = await readFile(join(root, 'public', 'ui', 'privacy.html'), 'utf8');
+
+  for (const [name, content] of [['PRIVACY.md', privacyMd], ['public/ui/privacy.html', privacyHtml]]) {
+    assert(content.includes('Chrome Web Store'), `${name} must preserve Chrome Web Store disclosure`);
+    assert(content.includes('استفاده محدود'), `${name} must preserve Limited Use clause`);
+    assert(!content.includes('chrome.storage.local'), `${name} must use browser-neutral local storage wording`);
+  }
+});
