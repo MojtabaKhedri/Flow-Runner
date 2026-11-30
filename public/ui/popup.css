@@ -39,7 +39,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .primary:hover .primary-arrow { transform: translate(-1px, -1px); }
 .primary:active { transform: translateY(0); }
 .secondary { background: transparent; border: 1px solid var(--line); border-radius: 7px; color: var(--text); padding: 7px; }
-.secondary:hover { background: var(--raised); border-color: var(--accent); }
+.secondary:hover:not(:disabled) { background: var(--raised); border-color: var(--accent); }
 .notice, .error { font-size: 10px; line-height: 1.9; border-radius: 7px; padding: 9px; margin: 10px 0 0; }
 .notice { color: var(--text); background: var(--raised); border: 1px solid #414348; }
 .error:empty { display: none; }
