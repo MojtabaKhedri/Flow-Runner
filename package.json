@@ -14,6 +14,8 @@
     "check:chrome": "node scripts/check.mjs chrome",
     "check:firefox": "node scripts/check.mjs firefox",
     "package": "node scripts/package.mjs",
+    "package:chrome": "node scripts/package.mjs chrome",
+    "package:firefox": "node scripts/package.mjs firefox",
     "verify": "npm run build && npm test && npm run check && npm run package"
   },
   "devDependencies": { "esbuild": "0.28.2" }

@@ -3,9 +3,15 @@ import { deflateRawSync } from 'node:zlib';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32 } from './icons.mjs';
+import { checkTarget, TARGETS } from './check.mjs';
 import { VERSION } from '../src/shared/constants.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const TARGET_CONFIG = {
+  chrome: { dir: 'dist', archive: `flow-runner-${VERSION}.zip` },
+  firefox: { dir: 'dist-firefox', archive: `flow-runner-${VERSION}-firefox.zip` }
+};
+
 export async function zipDirectory(directory, destination) {
   const files = [];
   async function collect(folder, prefix = '') {
@@ -38,10 +44,20 @@ export async function zipDirectory(directory, destination) {
   await writeFile(destination, Buffer.concat([...local, ...central, end]));
   return files.length;
 }
+
+/** Verify and package a single target ('chrome' or 'firefox') into a reproducible .zip archive. */
+export async function packageTarget(target, { sourceDir, destination } = {}) {
+  const config = TARGET_CONFIG[target];
+  if (!config) throw new Error(`Unsupported package target: ${target}`);
+  const source = sourceDir ? resolve(sourceDir) : join(root, config.dir);
+  const output = destination ? resolve(destination) : join(root, 'release', config.archive);
+  await checkTarget(target, source);
+  const count = await zipDirectory(source, output);
+  console.log(`Created ${output} (${count} files, manifest at ZIP root)`);
+  return { destination: output, count };
+}
+
 if (resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
-  const { checkTarget } = await import('./check.mjs');
-  await checkTarget('chrome');
-  const target = join(root, 'release', `flow-runner-${VERSION}.zip`);
-  const count = await zipDirectory(join(root, 'dist'), target);
-  console.log(`Created ${target} (${count} files, manifest at ZIP root)`);
+  const requested = process.argv[2] ? [process.argv[2]] : TARGETS;
+  for (const target of requested) await packageTarget(target);
 }

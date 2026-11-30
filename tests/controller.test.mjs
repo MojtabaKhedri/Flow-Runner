@@ -154,15 +154,29 @@ test('firefox worker bundle runs on browser global with moz-extension URLs and a
   const worker = await readFile(new URL('../dist-firefox/background/worker.js', import.meta.url), 'utf8');
   vm.runInNewContext(worker, { browser: mock.api, console });
   const good = { id: mock.api.runtime.id, url: mock.api.runtime.getURL('ui/popup.html') };
-  for (const sender of [{ ...good, id: 'other' }, { ...good, tab: { id: 42 } }, { ...good, url: 'https://flow.google.com/' }]) {
+  assert.equal(listener({ type: 'flow-problem/set-mode', mode: 'observe' }, good, () => assert.fail('Removed control must not respond')), undefined);
+  for (const sender of [
+    { ...good, id: 'other' },
+    { ...good, tab: { id: 42 } },
+    { ...good, url: 'https://flow.google.com/' },
+    { ...good, url: 'chrome-extension://test-uuid/ui/popup.html' }
+  ]) {
     assert.equal(listener({ type: 'flow-problem/set-enabled', enabled: true }, sender, () => assert.fail('Must not respond')), undefined);
   }
+  const initialState = await new Promise(resolve => assert.equal(listener({ type: 'flow-problem/get-state' }, good, resolve), true));
+  assert.equal(initialState.ok, true);
+  assert.equal(initialState.enabled, false);
+  assert.equal(initialState.needsReload, false);
   const enabledResult = await new Promise(resolve => assert.equal(listener({ type: 'flow-problem/set-enabled', enabled: true }, good, resolve), true));
   assert.equal(enabledResult.ok, true);
   assert.equal(enabledResult.enabled, true);
   assert.equal(enabledResult.needsReload, true);
   assert.equal(mock.scripts.size, 2);
   assert(mock.calls.some(([kind, text]) => kind === 'badge' && text === '۱'));
+  const enabledState = await new Promise(resolve => assert.equal(listener({ type: 'flow-problem/get-state' }, good, resolve), true));
+  assert.equal(enabledState.ok, true);
+  assert.equal(enabledState.enabled, true);
+  assert.equal(enabledState.needsReload, false);
   const disabledResult = await new Promise(resolve => assert.equal(listener({ type: 'flow-problem/set-enabled', enabled: false }, good, resolve), true));
   assert.equal(disabledResult.ok, true);
   assert.equal(disabledResult.enabled, false);
