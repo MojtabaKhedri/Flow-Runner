@@ -1,16 +1,9 @@
 import { readFile, writeFile, readdir, mkdir } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { join, resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { crc32 } from './icons.mjs';
-import { checkTarget, TARGETS } from './check.mjs';
-import { VERSION } from '../src/shared/constants.js';
-
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const TARGET_CONFIG = {
-  chrome: { dir: 'dist', archive: `flow-runner-${VERSION}.zip` },
-  firefox: { dir: 'dist-firefox', archive: `flow-runner-${VERSION}-firefox.zip` }
-};
+import { checkTarget } from './check.mjs';
+import { root, TARGET_CONFIG, runTargetCli } from './targets.mjs';
 
 export async function zipDirectory(directory, destination) {
   const files = [];
@@ -57,7 +50,4 @@ export async function packageTarget(target, { sourceDir, destination } = {}) {
   return { destination: output, count };
 }
 
-if (resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
-  const requested = process.argv[2] ? [process.argv[2]] : TARGETS;
-  for (const target of requested) await packageTarget(target);
-}
+await runTargetCli(import.meta.url, packageTarget);

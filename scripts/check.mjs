@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { resolve, join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve, join } from 'node:path';
 import { VERSION, FLOW_MATCH, BRAND_NAME } from '../src/shared/constants.js';
+import { root, TARGETS, TARGET_DIRS, FIREFOX_BROWSER_SETTINGS, runTargetCli } from './targets.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const TARGETS = ['chrome', 'firefox'];
-const TARGET_DIRS = { chrome: 'dist', firefox: 'dist-firefox' };
+export { TARGETS };
 
 const EXPECTED_FILES = [
   'manifest.json', '_locales/en/messages.json', 'background/worker.js',
@@ -54,16 +52,7 @@ function assertTargetManifest(target, manifest) {
   assert.equal(manifest.background?.service_worker, undefined);
   assert.deepEqual(manifest.background?.scripts, ['background/worker.js']);
   assert.equal(manifest.background?.type, 'module');
-  assert.deepEqual(manifest.browser_specific_settings, {
-    gecko: {
-      id: 'flow-runner@mojtabakhedri.github.io',
-      strict_min_version: '140.0',
-      data_collection_permissions: { required: ['none'] }
-    },
-    gecko_android: {
-      strict_min_version: '142.0'
-    }
-  });
+  assert.deepEqual(manifest.browser_specific_settings, FIREFOX_BROWSER_SETTINGS);
   return [...manifest.background.scripts, manifest.action.default_popup];
 }
 
@@ -148,7 +137,4 @@ export async function checkTarget(target, outputDir) {
   console.log(`Package checks passed (${target}): MV3, scoped permissions, assets, locales, CSP-compatible UI, readable local code.`);
 }
 
-if (resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
-  const requested = process.argv[2] ? [process.argv[2]] : TARGETS;
-  for (const target of requested) await checkTarget(target);
-}
+await runTargetCli(import.meta.url, checkTarget);
