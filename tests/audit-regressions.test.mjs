@@ -156,7 +156,7 @@ test('audit: status bridge only answers its packaged popup and bounds page data'
 test('audit: status bridge works on browser global with moz-extension URLs and rejects untrusted senders', async () => {
   const mock = fakeChrome();
   let listener;
-  const raw = JSON.stringify({ version: VERSION, state: 'applied', responses: 1, changes: 1, rejected: 0 });
+  let raw = JSON.stringify({ version: VERSION, state: 'applied', responses: 1, changes: 1, rejected: 0 });
   mock.api.runtime = {
     id: 'flow-runner@mojtabakhedri.github.io',
     getURL: path => `moz-extension://test-uuid/${path}`,
@@ -165,7 +165,13 @@ test('audit: status bridge works on browser global with moz-extension URLs and r
   const code = await readFile(new URL('../dist-firefox/content/status.js', import.meta.url), 'utf8');
   vm.runInNewContext(code, { browser: mock.api, document: { documentElement: { getAttribute: () => raw } } });
   const good = { id: mock.api.runtime.id, url: mock.api.runtime.getURL('ui/popup.html') };
-  for (const sender of [{ ...good, id: 'other' }, { ...good, tab: {} }, { ...good, url: 'https://flow.google.com/' }]) {
+  assert.equal(listener({ type: 'flow-problem/other' }, good, () => assert.fail('Unexpected message type')), undefined);
+  for (const sender of [
+    { ...good, id: 'other' },
+    { ...good, tab: {} },
+    { ...good, url: 'https://flow.google.com/' },
+    { ...good, url: 'chrome-extension://test-uuid/ui/popup.html' }
+  ]) {
     assert.equal(listener({ type: STATUS_MESSAGE }, sender, () => assert.fail('Untrusted sender')), undefined);
   }
   let response;
@@ -173,4 +179,12 @@ test('audit: status bridge works on browser global with moz-extension URLs and r
   assert.equal(response.ok, true);
   assert.equal(response.status.state, 'applied');
   assert.equal(response.status.changes, 1);
+
+  raw = JSON.stringify({ version: '0', state: 'applied' });
+  listener({ type: STATUS_MESSAGE }, good, value => { response = value; });
+  assert.equal(response.status, null);
+
+  raw = 'x'.repeat(513);
+  listener({ type: STATUS_MESSAGE }, good, value => { response = value; });
+  assert.equal(response.status, null);
 });
