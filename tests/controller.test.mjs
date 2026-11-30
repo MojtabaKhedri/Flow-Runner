@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { build } from 'esbuild';
 import { createController, REGISTRATIONS } from '../src/background/controller.js';
 import { fakeChrome } from './fixtures.mjs';
 
@@ -107,4 +109,71 @@ test('worker only accepts control messages from its exact packaged popup', async
   }
   const result = await new Promise(resolve => assert.equal(listener({ type: 'flow-problem/set-enabled', enabled: true }, good, resolve), true));
   assert.equal(result.ok, true); assert.equal(mock.data.enabled, true);
+});
+
+test('controller succeeds without setAccessLevel when requireStorageAccessLevel is false', async () => {
+  const mock = fakeChrome();
+  delete mock.api.storage.local.setAccessLevel;
+  const controller = createController(mock.api, { requireStorageAccessLevel: false });
+  assert.deepEqual(await controller.initialize(), { enabled: false });
+  assert.deepEqual(await controller.setEnabled(true), { enabled: true, needsReload: true });
+  assert.equal(mock.scripts.size, 2);
+  assert.deepEqual(await controller.getState(), { enabled: true, needsReload: false });
+  assert.deepEqual(await controller.setEnabled(false), { enabled: false, needsReload: false });
+  assert.equal(mock.scripts.size, 0);
+  assert(mock.calls.some(([kind]) => kind === 'stop'));
+});
+
+test('chrome worker bundle fails closed with RECOVERY_REQUIRED when setAccessLevel is missing', async () => {
+  const mock = fakeChrome(true);
+  for (const definition of REGISTRATIONS) mock.scripts.set(definition.id, definition);
+  delete mock.api.storage.local.setAccessLevel;
+  let listener;
+  mock.api.runtime = {
+    id: 'test-extension', getURL: path => `chrome-extension://test-extension/${path}`,
+    onInstalled: { addListener() {} }, onStartup: { addListener() {} },
+    onMessage: { addListener(value) { listener = value; } }
+  };
+  const worker = await readFile(new URL('../dist/background/worker.js', import.meta.url), 'utf8');
+  vm.runInNewContext(worker, { chrome: mock.api, console: { warn() {} } });
+  const good = { id: 'test-extension', url: mock.api.runtime.getURL('ui/popup.html') };
+  const result = await new Promise(resolve => assert.equal(listener({ type: 'flow-problem/set-enabled', enabled: true }, good, resolve), true));
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'RECOVERY_REQUIRED');
+  assert.equal(mock.scripts.size, 0);
+  assert(mock.calls.some(([kind]) => kind === 'stop'));
+});
+
+test('firefox worker bundle runs on browser global with moz-extension URLs and absent setAccessLevel', async () => {
+  const mock = fakeChrome();
+  delete mock.api.storage.local.setAccessLevel;
+  let listener;
+  mock.api.runtime = {
+    id: 'flow-runner@mojtabakhedri.github.io', getURL: path => `moz-extension://test-uuid/${path}`,
+    onInstalled: { addListener() {} }, onStartup: { addListener() {} },
+    onMessage: { addListener(value) { listener = value; } }
+  };
+  const bundle = await build({
+    absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
+    entryPoints: ['src/background/worker.js'],
+    bundle: true, write: false, format: 'esm', target: 'firefox140',
+    define: { __FLOW_RUNNER_TARGET__: JSON.stringify('firefox') }
+  });
+  vm.runInNewContext(bundle.outputFiles[0].text, { browser: mock.api, console });
+  const good = { id: mock.api.runtime.id, url: mock.api.runtime.getURL('ui/popup.html') };
+  for (const sender of [{ ...good, id: 'other' }, { ...good, tab: { id: 42 } }, { ...good, url: 'https://flow.google.com/' }]) {
+    assert.equal(listener({ type: 'flow-problem/set-enabled', enabled: true }, sender, () => assert.fail('Must not respond')), undefined);
+  }
+  const enabledResult = await new Promise(resolve => assert.equal(listener({ type: 'flow-problem/set-enabled', enabled: true }, good, resolve), true));
+  assert.equal(enabledResult.ok, true);
+  assert.equal(enabledResult.enabled, true);
+  assert.equal(enabledResult.needsReload, true);
+  assert.equal(mock.scripts.size, 2);
+  assert(mock.calls.some(([kind, text]) => kind === 'badge' && text === '۱'));
+  const disabledResult = await new Promise(resolve => assert.equal(listener({ type: 'flow-problem/set-enabled', enabled: false }, good, resolve), true));
+  assert.equal(disabledResult.ok, true);
+  assert.equal(disabledResult.enabled, false);
+  assert.equal(disabledResult.needsReload, false);
+  assert.equal(mock.scripts.size, 0);
+  assert(mock.calls.some(([kind]) => kind === 'stop'));
 });

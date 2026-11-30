@@ -1,7 +1,9 @@
 import { FLOW_HOME, STATUS_MESSAGE, isFlowPage } from '../shared/constants.js';
+import { getExtensionApi } from '../shared/extension.js';
 import { sanitizeDiagnostic } from '../core/diagnostics.js';
 import { copy } from './copy.js';
 
+const api = getExtensionApi();
 const find = id => document.getElementById(id);
 const state = { enabled: false, busy: true, tab: null, status: 'waiting', reload: false, error: '' };
 let inspecting = false;
@@ -20,7 +22,7 @@ function render() {
 }
 
 async function request(message) {
-  const response = await chrome.runtime.sendMessage(message);
+  const response = await api.runtime.sendMessage(message);
   if (!response?.ok) throw new Error(response?.error || 'UNAVAILABLE');
   return response;
 }
@@ -30,13 +32,13 @@ async function inspectTab() {
   inspecting = true;
   const version = ++inspectionVersion;
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
     if (version !== inspectionVersion) return;
     state.tab = tab;
     if (!state.enabled) { state.status = state.reload ? 'disabledReload' : 'disabled'; return; }
     if (!isFlowPage(state.tab?.url)) { state.status = 'noTab'; return; }
     try {
-      const response = await chrome.tabs.sendMessage(state.tab.id, { type: STATUS_MESSAGE }, { frameId: 0 });
+      const response = await api.tabs.sendMessage(state.tab.id, { type: STATUS_MESSAGE }, { frameId: 0 });
       if (version !== inspectionVersion) return;
       const diagnostic = sanitizeDiagnostic(response?.status);
       state.status = diagnostic && diagnostic.state !== 'disabled' ? diagnostic.state : 'reload';
@@ -61,20 +63,20 @@ async function save(message) {
 find('toggle').addEventListener('click', () => { void save({ type: 'flow-problem/set-enabled', enabled: !state.enabled }); });
 
 find('open').addEventListener('click', () => {
-  void chrome.tabs.create({ url: FLOW_HOME }).catch(() => { state.error = 'unavailable'; render(); });
+  void api.tabs.create({ url: FLOW_HOME }).catch(() => { state.error = 'unavailable'; render(); });
 });
 
 find('refresh').addEventListener('click', async () => {
   if (state.busy || !state.tab?.id) return;
   state.busy = true; state.error = ''; render();
   try {
-    const tab = await chrome.tabs.get(state.tab.id);
+    const tab = await api.tabs.get(state.tab.id);
     if (!isFlowPage(tab.url)) throw new Error('NOT_FLOW');
     const url = new URL(tab.url);
     if (url.pathname === '/unsupported-country' || url.pathname === '/unsupported-country/') {
       url.pathname = '/';
-      await chrome.tabs.update(tab.id, { url: url.href });
-    } else await chrome.tabs.reload(tab.id);
+      await api.tabs.update(tab.id, { url: url.href });
+    } else await api.tabs.reload(tab.id);
     state.reload = false;
     window.close();
   } catch (error) { state.error = error.message === 'NOT_FLOW' ? 'tabError' : 'unavailable'; }
@@ -83,7 +85,7 @@ find('refresh').addEventListener('click', async () => {
 
 for (const page of ['help', 'privacy']) {
   find(page).addEventListener('click', () => {
-    void chrome.tabs.create({ url: chrome.runtime.getURL(`ui/${page}.html`) }).catch(() => { state.error = 'unavailable'; render(); });
+    void api.tabs.create({ url: api.runtime.getURL(`ui/${page}.html`) }).catch(() => { state.error = 'unavailable'; render(); });
   });
 }
 
