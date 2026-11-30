@@ -75,7 +75,7 @@ test('popup works on browser global with moz-extension URLs', async () => {
       async create(options) { createdTabs.push(options.url); }
     }
   };
-  const source = await readFile(new URL('../dist/ui/popup.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../dist-firefox/ui/popup.js', import.meta.url), 'utf8');
   vm.runInNewContext(source, { document: { getElementById: get }, browser, URL,
     window: { setInterval() { return 1; }, clearInterval() {}, addEventListener() {} } });
   await flush();

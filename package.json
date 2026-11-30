@@ -7,8 +7,12 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:chrome": "node scripts/build.mjs chrome",
+    "build:firefox": "node scripts/build.mjs firefox",
     "test": "node --test tests/*.test.mjs",
     "check": "node scripts/check.mjs",
+    "check:chrome": "node scripts/check.mjs chrome",
+    "check:firefox": "node scripts/check.mjs firefox",
     "package": "node scripts/package.mjs",
     "verify": "npm run build && npm test && npm run check && npm run package"
   },

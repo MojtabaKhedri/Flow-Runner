@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { build } from 'esbuild';
 import { createController, REGISTRATIONS } from '../src/background/controller.js';
 import { fakeChrome } from './fixtures.mjs';
 
@@ -153,13 +151,8 @@ test('firefox worker bundle runs on browser global with moz-extension URLs and a
     onInstalled: { addListener() {} }, onStartup: { addListener() {} },
     onMessage: { addListener(value) { listener = value; } }
   };
-  const bundle = await build({
-    absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
-    entryPoints: ['src/background/worker.js'],
-    bundle: true, write: false, format: 'esm', target: 'firefox140',
-    define: { __FLOW_RUNNER_TARGET__: JSON.stringify('firefox') }
-  });
-  vm.runInNewContext(bundle.outputFiles[0].text, { browser: mock.api, console });
+  const worker = await readFile(new URL('../dist-firefox/background/worker.js', import.meta.url), 'utf8');
+  vm.runInNewContext(worker, { browser: mock.api, console });
   const good = { id: mock.api.runtime.id, url: mock.api.runtime.getURL('ui/popup.html') };
   for (const sender of [{ ...good, id: 'other' }, { ...good, tab: { id: 42 } }, { ...good, url: 'https://flow.google.com/' }]) {
     assert.equal(listener({ type: 'flow-problem/set-enabled', enabled: true }, sender, () => assert.fail('Must not respond')), undefined);
